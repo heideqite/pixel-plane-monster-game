@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>像素飞机打怪兽</title>
 <style>
   :root {
@@ -10,7 +10,6 @@
     --panel: #151d33;
     --text: #e8eefc;
     --accent: #6ee7ff;
-    --danger: #ff6b6b;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -24,6 +23,7 @@
     justify-content: center;
     gap: 14px;
     padding: 16px;
+    touch-action: none;
   }
   h1 { font-size: 22px; letter-spacing: 2px; }
   .hud {
@@ -33,11 +33,13 @@
     border-radius: 10px; padding: 10px 14px;
     font-size: 15px;
   }
+  .stage { position: relative; width: 640px; max-width: 100%; }
   canvas {
     background: linear-gradient(#101a35, #0b1020);
     border: 2px solid #2c3a5e; border-radius: 10px;
     image-rendering: pixelated;
     max-width: 100%;
+    display: block;
   }
   .tips { font-size: 13px; color: #a9b7d6; text-align: center; line-height: 1.7; }
   button {
@@ -45,7 +47,29 @@
     border-radius: 8px; padding: 10px 18px; font-family: inherit;
     font-weight: bold; cursor: pointer;
   }
-  button:hover { filter: brightness(1.1); }
+  .pad {
+    position: absolute; bottom: 12px; left: 12px;
+    display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px);
+    gap: 6px;
+  }
+  .pad button, .fire {
+    background: rgba(110, 231, 255, .18);
+    border: 2px solid rgba(110, 231, 255, .5);
+    color: var(--text); border-radius: 12px;
+    font-size: 20px; font-family: inherit;
+    -webkit-user-select: none; user-select: none;
+  }
+  .pad button:active, .fire:active { background: rgba(110, 231, 255, .4); }
+  .pad .up { grid-column: 2; }
+  .pad .left { grid-column: 1; grid-row: 2; }
+  .pad .down { grid-column: 2; grid-row: 2; }
+  .pad .right { grid-column: 3; grid-row: 2; }
+  .fire {
+    position: absolute; bottom: 18px; right: 16px;
+    width: 76px; height: 76px; border-radius: 50%;
+    font-size: 16px; font-weight: bold;
+  }
+  @media (min-width: 700px) { .pad, .fire { display: none; } }
 </style>
 </head>
 <body>
@@ -55,10 +79,19 @@
   <span>生命：<span id="lives">3</span></span>
   <span>关卡：<span id="level">1</span></span>
 </div>
-<canvas id="game" width="640" height="420"></canvas>
+<div class="stage">
+  <canvas id="game" width="640" height="420" tabindex="0"></canvas>
+  <div class="pad">
+    <button class="up" data-key="ArrowUp" aria-label="上">▲</button>
+    <button class="left" data-key="ArrowLeft" aria-label="左">◀</button>
+    <button class="down" data-key="ArrowDown" aria-label="下">▼</button>
+    <button class="right" data-key="ArrowRight" aria-label="右">▶</button>
+  </div>
+  <button class="fire" id="fireBtn" aria-label="开火">开火</button>
+</div>
 <div class="tips">
-  方向键 / WASD 移动飞机；空格发射子弹。<br/>
-  击落怪兽得分；被怪兽撞到会损失生命。按 R 可重新开始。
+  电脑：方向键 / WASD 移动，空格发射子弹，R 重新开始。<br/>
+  手机：用左下角方向按钮移动，右下角开火按钮射击。
 </div>
 <button id="restart">重新开始 (R)</button>
 
@@ -70,6 +103,7 @@
   const livesEl = document.getElementById("lives");
   const levelEl = document.getElementById("level");
   const restartBtn = document.getElementById("restart");
+  const fireBtn = document.getElementById("fireBtn");
 
   const W = canvas.width, H = canvas.height;
   const PIXEL = 4;
@@ -236,6 +270,21 @@
     if (e.key.toLowerCase() === "r") reset();
   });
   document.addEventListener("keyup", e => { keys[e.key] = false; });
+
+  document.querySelectorAll(".pad button").forEach(btn => {
+    const k = btn.dataset.key;
+    const on = e => { e.preventDefault(); keys[k] = true; canvas.focus(); };
+    const off = e => { e.preventDefault(); keys[k] = false; };
+    btn.addEventListener("pointerdown", on);
+    btn.addEventListener("pointerup", off);
+    btn.addEventListener("pointerleave", off);
+    btn.addEventListener("pointercancel", off);
+  });
+
+  fireBtn.addEventListener("pointerdown", e => { e.preventDefault(); canvas.focus(); shoot(); });
+  fireBtn.addEventListener("pointerup", e => e.preventDefault());
+
+  canvas.addEventListener("click", () => canvas.focus());
   restartBtn.addEventListener("click", reset);
 
   resetStars();
