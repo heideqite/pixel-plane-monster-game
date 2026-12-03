@@ -1,1 +1,247 @@
-__CONTENT__
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>像素飞机打怪兽</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #151d33;
+    --text: #e8eefc;
+    --accent: #6ee7ff;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Courier New", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 16px;
+  }
+  h1 { font-size: 22px; letter-spacing: 2px; }
+  .hud {
+    width: 640px; max-width: 100%;
+    display: flex; justify-content: space-between;
+    background: var(--panel); border: 2px solid #2c3a5e;
+    border-radius: 10px; padding: 10px 14px;
+    font-size: 15px;
+  }
+  canvas {
+    background: linear-gradient(#101a35, #0b1020);
+    border: 2px solid #2c3a5e; border-radius: 10px;
+    image-rendering: pixelated;
+    max-width: 100%;
+  }
+  .tips { font-size: 13px; color: #a9b7d6; text-align: center; line-height: 1.7; }
+  button {
+    background: var(--accent); color: #06202b; border: none;
+    border-radius: 8px; padding: 10px 18px; font-family: inherit;
+    font-weight: bold; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.1); }
+</style>
+</head>
+<body>
+<h1>像素飞机打怪兽</h1>
+<div class="hud">
+  <span>得分：<span id="score">0</span></span>
+  <span>生命：<span id="lives">3</span></span>
+  <span>关卡：<span id="level">1</span></span>
+</div>
+<canvas id="game" width="640" height="420"></canvas>
+<div class="tips">
+  方向键 / WASD 移动飞机；空格发射子弹。<br/>
+  击落怪兽得分；被怪兽撞到会损失生命。按 R 可重新开始。
+</div>
+<button id="restart">重新开始 (R)</button>
+
+<script>
+(() => {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const scoreEl = document.getElementById("score");
+  const livesEl = document.getElementById("lives");
+  const levelEl = document.getElementById("level");
+  const restartBtn = document.getElementById("restart");
+
+  const W = canvas.width, H = canvas.height;
+  const PIXEL = 4;
+
+  const PLANE = [
+    "..XX..",
+    ".XXXX.",
+    "XXXXXX",
+    ".X..X.",
+    "X....X",
+  ];
+  const MONSTER = [
+    "X.XX.X",
+    "XXXXXX",
+    "X.XX.X",
+    ".X..X.",
+    "XX..XX",
+  ];
+
+  const keys = {};
+  let bullets = [];
+  let monsters = [];
+  let particles = [];
+  let stars = [];
+  let plane = { x: 0, y: 0, w: PLANE[0].length * PIXEL, h: PLANE.length * PIXEL, cooldown: 0 };
+  let score = 0, lives = 3, level = 1, gameOver = false;
+  let monsterTimer = 0;
+
+  function resetStars() {
+    stars = Array.from({ length: 40 }, () => ({
+      x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.5 + 0.5
+    }));
+  }
+
+  function reset() {
+    bullets = []; monsters = []; particles = [];
+    score = 0; lives = 3; level = 1; gameOver = false;
+    monsterTimer = 0;
+    plane.x = Math.floor((W - plane.w) / 2);
+    plane.y = H - plane.h - 20;
+    plane.cooldown = 0;
+    scoreEl.textContent = score; livesEl.textContent = lives; levelEl.textContent = level;
+  }
+
+  function drawPixels(rows, x, y, color) {
+    ctx.fillStyle = color;
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < rows[r].length; c++) {
+        if (rows[r][c] === "X") ctx.fillRect(x + c * PIXEL, y + r * PIXEL, PIXEL, PIXEL);
+      }
+    }
+  }
+
+  function spawnMonster() {
+    const w = MONSTER[0].length * PIXEL;
+    monsters.push({
+      x: Math.random() * (W - w),
+      y: -20,
+      w,
+      h: MONSTER.length * PIXEL,
+      hp: level,
+      speed: 1 + level * 0.25 + Math.random() * 0.6
+    });
+  }
+
+  function shoot() {
+    if (plane.cooldown > 0) return;
+    bullets.push({ x: plane.x + plane.w / 2 - 2, y: plane.y - 8, w: 4, h: 10, speed: 7 });
+    plane.cooldown = 12;
+  }
+
+  function burst(x, y, color) {
+    for (let i = 0; i < 10; i++) {
+      particles.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 3,
+        vy: (Math.random() - 0.5) * 3,
+        life: 20, color
+      });
+    }
+  }
+
+  function update() {
+    if (gameOver) return;
+    const speed = 4;
+    if (keys.ArrowLeft || keys.a) plane.x -= speed;
+    if (keys.ArrowRight || keys.d) plane.x += speed;
+    if (keys.ArrowUp || keys.w) plane.y -= speed;
+    if (keys.ArrowDown || keys.s) plane.y += speed;
+    plane.x = Math.max(0, Math.min(W - plane.w, plane.x));
+    plane.y = Math.max(0, Math.min(H - plane.h, plane.y));
+    if (plane.cooldown > 0) plane.cooldown--;
+
+    bullets.forEach(b => b.y -= b.speed);
+    bullets = bullets.filter(b => b.y + b.h > 0);
+
+    monsterTimer++;
+    if (monsterTimer > Math.max(30, 80 - level * 5)) {
+      spawnMonster();
+      monsterTimer = 0;
+    }
+    monsters.forEach(m => m.y += m.speed);
+
+    bullets.forEach((b, bi) => {
+      monsters.forEach((m, mi) => {
+        if (b.x < m.x + m.w && b.x + b.w > m.x && b.y < m.y + m.h && b.y + b.h > m.y) {
+          m.hp--;
+          bullets.splice(bi, 1);
+          if (m.hp <= 0) {
+            burst(m.x + m.w / 2, m.y + m.h / 2, "#ffd166");
+            monsters.splice(mi, 1);
+            score += 10 * level;
+            scoreEl.textContent = score;
+            if (score >= level * 100) {
+              level++;
+              levelEl.textContent = level;
+            }
+          }
+        }
+      });
+    });
+
+    monsters.forEach((m, mi) => {
+      if (plane.x < m.x + m.w && plane.x + plane.w > m.x &&
+          plane.y < m.y + m.h && plane.y + plane.h > m.y) {
+        burst(plane.x + plane.w / 2, plane.y + plane.h / 2, "#ff6b6b");
+        monsters.splice(mi, 1);
+        lives--;
+        livesEl.textContent = lives;
+        if (lives <= 0) gameOver = true;
+      }
+    });
+
+    particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; });
+    particles = particles.filter(p => p.life > 0);
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    stars.forEach(s => { ctx.fillStyle = "#dfe9ff"; ctx.fillRect(s.x, s.y, s.s, s.s); });
+    ctx.fillStyle = "#6ee7ff";
+    bullets.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+    monsters.forEach(m => drawPixels(MONSTER, m.x, m.y, "#ff8fa3"));
+    drawPixels(PLANE, plane.x, plane.y, "#8ecae6");
+    particles.forEach(p => { ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 3, 3); });
+
+    if (gameOver) {
+      ctx.fillStyle = "rgba(0,0,0,.6)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 28px Courier New";
+      ctx.textAlign = "center";
+      ctx.fillText("游戏结束", W / 2, H / 2 - 10);
+      ctx.font = "16px Courier New";
+      ctx.fillText("得分：" + score + "  按 R 重新开始", W / 2, H / 2 + 20);
+    }
+  }
+
+  function loop() { update(); render(); requestAnimationFrame(loop); }
+
+  document.addEventListener("keydown", e => {
+    keys[e.key] = true;
+    if (e.key === " ") { e.preventDefault(); shoot(); }
+    if (e.key.toLowerCase() === "r") reset();
+  });
+  document.addEventListener("keyup", e => { keys[e.key] = false; });
+  restartBtn.addEventListener("click", reset);
+
+  resetStars();
+  reset();
+  loop();
+})();
+</script>
+</body>
+</html>
